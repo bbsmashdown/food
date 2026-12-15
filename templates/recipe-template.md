@@ -19,7 +19,7 @@ ending in .md, for example chicken-soup.md), fill it in, then delete this commen
 
 TOP SECTION (between the two --- lines). One "name: value" per line.
   title        Required. The name shown in the app.
-  meal         Required. dinner, breakfast, lunch, side, dessert, drink or sauce.
+  meal         Required. dinner, breakfast, lunch, side, dessert, snack, drink or sauce.
                Only dinner, breakfast, lunch and side can go on the weekly plan.
                The rest appear in the Recipes tab and can be added as Extras.
                If a recipe could be dessert or baking, use dessert.
