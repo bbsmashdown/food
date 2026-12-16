@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 // dinner, breakfast, lunch and side can be planned. The rest only appear in the Recipes tab and can be added as Extras.
-const MEALS = ['dinner', 'breakfast', 'lunch', 'side', 'dessert', 'drink', 'sauce'];
+const MEALS = ['dinner', 'breakfast', 'lunch', 'side', 'dessert', 'drink', 'sauce', 'snack'];
 // Old values that were removed. They still build (mapped to the new value) and are listed as notes.
 const LEGACY_MEALS = { baking: 'dessert', other: 'dessert' };
 const notes = [];
@@ -35,9 +35,14 @@ function parseFrontmatter(raw) {
   return { data, body, bodyStart };
 }
 
+// These phrases can be used instead of a number. They are never scaled.
+const PHRASES = ['to taste', 'as needed', 'for serving', 'for garnish', 'for dusting'];
+
 function parseQty(txt) {
   const t = txt.trim();
   if (!t) return NaN;
+  const ph = t.toLowerCase().replace(/\s+/g, ' ');
+  if (PHRASES.includes(ph)) return ph;
   // "1 1/2", "1/2", "0.5", "2"
   const parts = t.split(/\s+/);
   let total = 0;
@@ -72,11 +77,11 @@ function parseRecipe(file) {
       const parts = t.slice(1).split('|').map(s => s.trim());
       if (parts.length !== 4) { fail(file, lineNo, `ingredient needs 4 parts separated by | (amount | unit | name | aisle). Found: "${t}"`); return; }
       const q = parseQty(parts[0]);
-      if (isNaN(q)) { fail(file, lineNo, `amount "${parts[0]}" is not a number`); return; }
+      if (typeof q !== 'string' && isNaN(q)) { fail(file, lineNo, `amount "${parts[0]}" must be a number or one of: ${PHRASES.join(', ')}`); return; }
       const aisle = parts[3].toLowerCase();
       if (!AISLES.includes(aisle)) { fail(file, lineNo, `aisle "${parts[3]}" must be one of ${AISLES.join(', ')}`); return; }
       if (!parts[2]) { fail(file, lineNo, 'ingredient name is empty'); return; }
-      ing.push([q, parts[1], parts[2], aisle]);
+      ing.push([q, typeof q === 'string' ? '' : parts[1], parts[2], aisle]);
     } else if (section === 'steps') {
       const s = t.replace(/^(\d+[.)]|-)\s*/, '');
       if (s) steps.push(s);

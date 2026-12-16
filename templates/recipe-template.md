@@ -19,9 +19,9 @@ ending in .md, for example chicken-soup.md), fill it in, then delete this commen
 
 TOP SECTION (between the two --- lines). One "name: value" per line.
   title        Required. The name shown in the app.
-  meal         Required. dinner, breakfast, lunch, side, dessert, snack, drink or sauce.
+  meal         Required. dinner, breakfast, lunch, side, dessert, drink, sauce or snack.
                Only dinner, breakfast, lunch and side can go on the weekly plan.
-               The rest appear in the Recipes tab and can be added as Extras.
+               The rest (dessert, drink, sauce, snack) appear in the Recipes tab and can be added as Extras.
                If a recipe could be dessert or baking, use dessert.
   tags         Optional. Comma-separated, for example: Mexican, tacos, soup, baked goods.
                Tags are how you filter recipes and how theme nights work. Use them for
@@ -42,7 +42,10 @@ TOP SECTION (between the two --- lines). One "name: value" per line.
 
 INGREDIENT LINES. Each one has four parts separated by | in this order:
     - amount | unit | name | aisle
-  amount  A number. Fractions are fine: 1/2, 1 1/2, 0.25.
+  amount  A number. Fractions are fine: 1/2, 1 1/2, 0.25. Or one of these phrases: to taste,
+          as needed, for serving, for garnish, for dusting. Phrases are never scaled. On the grocery
+          list they are hidden if the ingredient is a pantry staple, otherwise only the name is listed.
+          Leave the unit blank with a phrase, like: - to taste | | flaky salt | dry
   unit    tsp, tbsp, cup, oz, lb, can, clove, bunch, stalk, handful, pinch ... or leave blank for
           whole items (the two | bars still stay, like: - 2 | | onions | produce).
   name    Plain name only, no prep words. Write "onion", not "onion, diced", so the same

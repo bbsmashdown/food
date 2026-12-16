@@ -211,6 +211,11 @@
   function scaleLabel(x) { return x === 0.5 ? '½×' : x + '×'; }
   function unitLabel(u, q) { return u ? (' ' + u + (PLURAL[u] && q > 1 ? 's' : '')) : ''; }
   function madeLabel(r) { if (r.made == null) return 'Not made yet'; if (r.made < 14) return 'Made ' + r.made + ' days ago'; return 'Made ' + Math.floor(r.made / 7) + ' wks ago'; }
+  // An amount is normally a number. It can also be a phrase (to taste, for garnish...), which is never scaled.
+  function ingLi(g, s) {
+    var ph = typeof g[0] === 'string';
+    return '<li><span class="q">' + (ph ? '' : fmtQty(g[0] * s) + unitLabel(g[1], g[0] * s)) + '</span><span>' + g[2] + (ph ? ' <span class="ph">' + g[0] + '</span>' : '') + '</span>' + (isPantry(g[2]) ? '<span class="pt">pantry</span>' : '') + '</li>';
+  }
   function isPantry(name) { return PANTRY.indexOf(String(name).toLowerCase()) > -1; }
 
   function pickedElsewhere(i, k) { return plan.map(function (p, j) { var q = S(j, k); return j !== i && q.mode === 'cook' ? q.pick : null; }).filter(Boolean); }
@@ -326,7 +331,7 @@
   function detailHtml(r, s) {
     return '<div class="detail"><div class="detail-head">' + tagBadge(r) + '<h2>' + r.t + '</h2></div>' +
       '<div class="facts"><div class="fact"><b>' + fmtMin(r.prep) + '</b><span>Prep</span></div><div class="fact"><b>' + fmtMin(r.total) + '</b><span>Total</span></div><div class="fact"><b>' + fmtQty(r.serves * s) + '</b><span>Servings</span></div></div>' +
-      '<div class="sheet-cols"><div><h3>Ingredients</h3><ul class="ing">' + r.ing.map(function (g) { return '<li><span class="q">' + fmtQty(g[0] * s) + unitLabel(g[1], g[0] * s) + '</span><span>' + g[2] + '</span>' + (isPantry(g[2]) ? '<span class="pt">pantry</span>' : '') + '</li>'; }).join('') + '</ul></div>' +
+      '<div class="sheet-cols"><div><h3>Ingredients</h3><ul class="ing">' + r.ing.map(function (g) { return ingLi(g, s); }).join('') + '</ul></div>' +
       '<div><h3>Steps</h3><ol class="steps">' + r.steps.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></div></div>' +
       srcHtml(r) + '</div>';
   }
@@ -380,10 +385,10 @@
     var ok = openKey(p);
     return head + keys.map(function (k) { var o = ok === k; return '<section class="msec">' + secHead(i, k, o) + (o ? '<div class="mbody">' + paneBody(i, k) + '</div>' : '') + '</section>'; }).join('');
   }
-  var XLABEL = { dessert: 'Desserts', drink: 'Drinks', sauce: 'Sauces', dinner: 'Dinners', breakfast: 'Breakfasts', lunch: 'Lunches', side: 'Sides' };
+  var XLABEL = { dessert: 'Desserts', drink: 'Drinks', sauce: 'Sauces', snack: 'Snacks', dinner: 'Dinners', breakfast: 'Breakfasts', lunch: 'Lunches', side: 'Sides' };
   function extrasHtml() {
     var have = extras.map(function (x) { return x.id; });
-    var groups = ['dessert', 'drink', 'sauce', 'dinner', 'breakfast', 'lunch', 'side'];
+    var groups = ['snack', 'dessert', 'drink', 'sauce', 'dinner', 'breakfast', 'lunch', 'side'];
     var opts = groups.map(function (g) {
       var list = R.filter(function (r) { return r.meal === g && have.indexOf(r.id) < 0; });
       return list.length ? '<optgroup label="' + XLABEL[g] + '">' + list.map(function (r) { return '<option value="' + r.id + '">' + r.t + '</option>'; }).join('') + '</optgroup>' : '';
@@ -460,12 +465,17 @@
     list.forEach(function (x) {
       x.r.ing.forEach(function (g) {
         if (isPantry(g[2])) { hidden[g[2]] = 1; return; }
-        var key = (g[2] + '|' + g[1]).toLowerCase().replace(/[^a-z0-9|]/g, '');
-        if (!map[key]) { map[key] = { key: key, name: g[2], unit: g[1], q: 0, a: g[3], from: [] }; order.push(key); }
-        map[key].q += g[0] * x.s;
+        var ph = typeof g[0] === 'string';
+        var key = (g[2] + '|' + (ph ? 'zzphrase' : g[1])).toLowerCase().replace(/[^a-z0-9|]/g, '');
+        if (!map[key]) { map[key] = { key: key, name: g[2], unit: g[1], q: 0, a: g[3], from: [], ph: ph }; order.push(key); }
+        if (!ph) map[key].q += g[0] * x.s;
         if (map[key].from.indexOf(x.r.t) < 0) map[key].from.push(x.r.t);
       });
     });
+    // a name-only line (to taste, for garnish...) is dropped when the same ingredient is already on the list with an amount
+    var counted = {};
+    order.forEach(function (k) { if (!map[k].ph) counted[map[k].name.toLowerCase()] = 1; });
+    order = order.filter(function (k) { return !map[k].ph || !counted[map[k].name.toLowerCase()]; });
     return { items: order.map(function (k) { return map[k]; }), hidden: Object.keys(hidden) };
   }
   function weekItems() { var all = []; plan.forEach(function (p, i) { all = all.concat(dayRecipes(i)); }); extras.forEach(function (x) { all.push({ r: byId[x.id], s: x.scale }); }); return collect(all); }
@@ -479,7 +489,7 @@
     var ck = shop.mode === 'any' ? anyChecked : checked, out = [];
     Object.keys(AISLES).forEach(function (a) {
       shopData().items.filter(function (x) { return x.a === a && !ck[x.key]; }).forEach(function (x) {
-        out.push((fmtQty(x.q) + unitLabel(x.unit, x.q) + ' ' + x.name).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim());
+        out.push(((x.ph ? '' : fmtQty(x.q) + unitLabel(x.unit, x.q) + ' ') + x.name).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim());
       });
     });
     return out.join('\n');
@@ -504,7 +514,7 @@
       var left = rows.filter(function (x) { return !ck[x.key]; }).length;
       h += '<section class="aisle"><h3><span>' + AISLES[a] + '</span><span>' + left + ' left</span></h3><ul class="items">';
       rows.forEach(function (x) {
-        h += '<li><button class="item" data-a="check" data-k="' + x.key + '" aria-pressed="' + (!!ck[x.key]) + '"><span class="box" aria-hidden="true">✓</span><span class="txt"><span class="q">' + fmtQty(x.q) + unitLabel(x.unit, x.q) + '</span> ' + x.name + (x.from.length > 1 ? '<span class="from">for ' + x.from.join(' and ') + '</span>' : '') + '</span></button></li>';
+        h += '<li><button class="item" data-a="check" data-k="' + x.key + '" aria-pressed="' + (!!ck[x.key]) + '"><span class="box" aria-hidden="true">✓</span><span class="txt">' + (x.ph ? '' : '<span class="q">' + fmtQty(x.q) + unitLabel(x.unit, x.q) + '</span> ') + x.name + (x.from.length > 1 ? '<span class="from">for ' + x.from.join(' and ') + '</span>' : '') + '</span></button></li>';
       });
       h += '</ul></section>';
     });
@@ -515,7 +525,7 @@
   }
 
   function renderRecipes() {
-    var h = '<input class="search" id="rsearch" type="search" placeholder="Search recipes" aria-label="Search recipes" value="' + esc(rQuery) + '"><div class="chips" role="group" aria-label="Meal">' + [['all','All'],['dinner','Dinner'],['breakfast','Breakfast'],['lunch','Lunch'],['side','Sides'],['dessert','Desserts'],['drink','Drinks'],['sauce','Sauces']].filter(function (m) { return m[0] === 'all' || R.some(function (r) { return r.meal === m[0]; }); }).map(function (m) { return '<button class="chip" data-a="rm" data-m="' + m[0] + '" aria-pressed="' + (rMeal === m[0]) + '">' + m[1] + '</button>'; }).join('') + '</div><div class="rlist">';
+    var h = '<input class="search" id="rsearch" type="search" placeholder="Search recipes" aria-label="Search recipes" value="' + esc(rQuery) + '"><div class="chips" role="group" aria-label="Meal">' + [['all','All'],['dinner','Dinner'],['breakfast','Breakfast'],['lunch','Lunch'],['side','Sides'],['dessert','Desserts'],['drink','Drinks'],['sauce','Sauces'],['snack','Snacks']].filter(function (m) { return m[0] === 'all' || R.some(function (r) { return r.meal === m[0]; }); }).map(function (m) { return '<button class="chip" data-a="rm" data-m="' + m[0] + '" aria-pressed="' + (rMeal === m[0]) + '">' + m[1] + '</button>'; }).join('') + '</div><div class="rlist">';
     if (rTag && !TAGCOUNT[rTag]) rTag = '';
     if (TAGSORTED.length) {
       var shown = rMore ? TAGSORTED.slice().sort() : TAGSORTED.slice(0, 10);
@@ -538,7 +548,7 @@
     var h = '<div class="sheet-in"><div class="sheet-top">' + (tagBadge(r) || '<span></span>') + '<button class="link-btn" data-a="close">Close</button></div><h2>' + r.t + '</h2>' +
       '<div class="facts"><div class="fact"><b>' + fmtMin(r.prep) + '</b><span>Prep</span></div><div class="fact"><b>' + fmtMin(r.total) + '</b><span>Total</span></div><div class="fact"><b>' + fmtQty(r.serves * s) + '</b><span>Servings</span></div></div>' +
       '<div class="row-tools"><span class="meta">Recipe makes ' + r.serves + '</span><div class="seg" role="group" aria-label="Scale">' + SCALES.map(function (x) { return '<button data-a="sscale" data-s="' + x + '" aria-pressed="' + (s === x) + '">' + scaleLabel(x) + '</button>'; }).join('') + '</div></div>' +
-      '<div class="sheet-cols"><div><h3>Ingredients</h3><ul class="ing">' + r.ing.map(function (g) { return '<li><span class="q">' + fmtQty(g[0] * s) + unitLabel(g[1], g[0] * s) + '</span><span>' + g[2] + '</span>' + (isPantry(g[2]) ? '<span class="pt">pantry</span>' : '') + '</li>'; }).join('') + '</ul></div>' +
+      '<div class="sheet-cols"><div><h3>Ingredients</h3><ul class="ing">' + r.ing.map(function (g) { return ingLi(g, s); }).join('') + '</ul></div>' +
       '<div><h3>Steps</h3><ol class="steps">' + r.steps.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></div></div>' +
       '<div style="padding-top:16px"><button class="btn" data-a="shopthis">Shop for this recipe</button></div>' + srcHtml(r) + '</div>';
     el.innerHTML = h; el.hidden = false; el.scrollTop = 0; document.body.style.overflow = 'hidden';
