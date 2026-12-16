@@ -187,7 +187,10 @@
   var MUT = ['pick', 'change', 'keep', 'scale', 'check', 'meal', 'xscale', 'xrm', 'resetthemes', 'resetpantry'];
 
   var SHORTCUT = 'Add Groceries', APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-  var view = 'plan', sheet = null, rMore = false, rMeal = 'all', rTag = '', rQuery = '';
+  var view = 'plan', sheet = null, rFilter = 'all', rQuery = '';
+  // Recipes tab: which meal groups are unfolded, remembered on this device
+  var rOpen = { dinner: true };
+  try { rOpen = JSON.parse(localStorage.getItem('food-folds')) || rOpen; } catch (e) {}
   var shop = { mode: 'week', day: 0, rid: null, scale: 1 }, anyChecked = {};
   var TITLES = { plan: 'Plan the week', week: 'This week', shop: 'Groceries', recipes: 'Recipes', settings: 'Settings' };
   var ICONS = {
@@ -329,7 +332,7 @@
     return '<div class="src"><b>Original' + (none ? '' : ' · ' + s.type) + '</b>' + inner + '</div>';
   }
   function detailHtml(r, s) {
-    return '<div class="detail"><div class="detail-head">' + tagBadge(r) + '<h2>' + r.t + '</h2></div>' +
+    return '<div class="detail"><div class="detail-head"><h2>' + r.t + '</h2></div>' +
       '<div class="facts"><div class="fact"><b>' + fmtMin(r.prep) + '</b><span>Prep</span></div><div class="fact"><b>' + fmtMin(r.total) + '</b><span>Total</span></div><div class="fact"><b>' + fmtQty(r.serves * s) + '</b><span>Servings</span></div></div>' +
       '<div class="sheet-cols"><div><h3>Ingredients</h3><ul class="ing">' + r.ing.map(function (g) { return ingLi(g, s); }).join('') + '</ul></div>' +
       '<div><h3>Steps</h3><ol class="steps">' + r.steps.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></div></div>' +
@@ -524,30 +527,47 @@
     return h;
   }
 
+  var RGROUPS = ['dinner', 'breakfast', 'lunch', 'side', 'dessert', 'drink', 'sauce', 'snack'];
+  var RMAIN = ['dinner', 'breakfast', 'lunch'];
+  function inFilter(g) { return rFilter === 'all' || (rFilter === 'other' ? RMAIN.indexOf(g) < 0 : g === rFilter); }
+  // picking Breakfast, Lunch or Dinner shows a plain list with nothing to unfold
+  function oneGroup() { return RMAIN.indexOf(rFilter) > -1; }
+  function recipeRow(r) {
+    var q = (r.t + ' ' + r.meal + ' ' + r.tags.join(' ')).toLowerCase().replace(/&amp;/g, '&');
+    return '<button class="wrow" data-q="' + esc(q) + '" style="grid-template-columns:minmax(0,1fr) auto" data-a="view" data-id="' + r.id + '"><span><span class="t" style="display:block">' + r.t + '</span>' + (tagText(r, 2) ? '<span class="s">' + tagText(r, 2) + '</span>' : '') + '</span><span class="m">' + fmtMin(r.total) + '</span></button>';
+  }
   function renderRecipes() {
-    var h = '<input class="search" id="rsearch" type="search" placeholder="Search recipes" aria-label="Search recipes" value="' + esc(rQuery) + '"><div class="chips" role="group" aria-label="Meal">' + [['all','All'],['dinner','Dinner'],['breakfast','Breakfast'],['lunch','Lunch'],['side','Sides'],['dessert','Desserts'],['drink','Drinks'],['sauce','Sauces'],['snack','Snacks']].filter(function (m) { return m[0] === 'all' || R.some(function (r) { return r.meal === m[0]; }); }).map(function (m) { return '<button class="chip" data-a="rm" data-m="' + m[0] + '" aria-pressed="' + (rMeal === m[0]) + '">' + m[1] + '</button>'; }).join('') + '</div><div class="rlist">';
-    if (rTag && !TAGCOUNT[rTag]) rTag = '';
-    if (TAGSORTED.length) {
-      var shown = rMore ? TAGSORTED.slice().sort() : TAGSORTED.slice(0, 10);
-      if (rTag && shown.indexOf(rTag) < 0) shown.push(rTag);
-      var tagBtns = ['Any tag'].concat(shown).map(function (k) { var v = k === 'Any tag' ? '' : k; return '<button class="chip" data-a="rt" data-t="' + esc(v) + '" aria-pressed="' + (rTag === v) + '">' + (v ? TAGNAME[k] : k) + '</button>'; }).join('');
-      if (TAGSORTED.length > 10) tagBtns += '<button class="chip" data-a="rmore" aria-pressed="false" style="border-style:dashed">' + (rMore ? 'Fewer tags' : 'More tags (' + (TAGSORTED.length - 10) + ')') + '</button>';
-      h = h.replace('<div class="rlist">', '<div class="chips' + (rMore ? ' wrap' : '') + '" role="group" aria-label="Tags" style="padding-top:0">' + tagBtns + '</div><div class="rlist">');
-    }
-    R.filter(function (r) { return (rMeal === 'all' || r.meal === rMeal) && (!rTag || r.tl.indexOf(rTag) > -1); }).forEach(function (r) {
-      var q = (r.t + ' ' + r.meal + ' ' + r.tags.join(' ')).toLowerCase().replace(/&amp;/g, '&');
-      h += '<button class="wrow"' + (rQuery && q.indexOf(rQuery.toLowerCase()) < 0 ? ' hidden' : '') + ' data-q="' + esc(q) + '" style="grid-template-columns:minmax(0,1fr) auto" data-a="view" data-id="' + r.id + '"><span><span class="t" style="display:block">' + r.t + '</span><span class="s">' + (r.meal === 'dinner' ? '' : (r.meal === 'side' ? 'side' : r.meal) + ' · ') + (tagText(r, 2) ? tagText(r, 2) + ' · ' : '') + 'prep ' + fmtMin(r.prep) + ' · ' + madeLabel(r) + '</span></span><span class="m">' + fmtMin(r.total) + '</span></button>';
+    var h = '<input class="search" id="rsearch" type="search" placeholder="Search recipes" aria-label="Search recipes" value="' + esc(rQuery) + '">' +
+      '<div class="seg wide rfilter" role="group" aria-label="Meal">' + [['all', 'All'], ['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['other', 'Other']].map(function (m) { return '<button data-a="rf" data-m="' + m[0] + '" aria-pressed="' + (rFilter === m[0]) + '">' + m[1] + '</button>'; }).join('') + '</div><div class="rlist">';
+    RGROUPS.filter(inFilter).forEach(function (g) {
+      var list = R.filter(function (r) { return r.meal === g; });
+      if (!list.length) return;
+      h += '<section class="rgroup" data-g="' + g + '">' + (oneGroup() ? '' : '<button class="rhead" data-a="fold" data-g="' + g + '"><span class="chev" aria-hidden="true">›</span><span>' + XLABEL[g] + '</span><span class="rcount"></span></button>') +
+        '<div class="rbody">' + list.map(recipeRow).join('') + '</div></section>';
     });
-    return h + '</div>';
+    return h + '</div><p class="empty-note" id="rnone" hidden>No recipes match.</p>';
+  }
+  // show or hide rows and groups to match the search box and what is unfolded (typing does not redraw the page)
+  function showRecipes() {
+    var q = rQuery.toLowerCase(), total = 0;
+    document.querySelectorAll('.rgroup').forEach(function (sec) {
+      var n = 0;
+      sec.querySelectorAll('.wrow').forEach(function (row) { row.hidden = !!q && row.dataset.q.indexOf(q) < 0; if (!row.hidden) n++; });
+      var open = !!q || oneGroup() || !!rOpen[sec.dataset.g], head = sec.querySelector('.rhead');
+      sec.hidden = !n; total += n;
+      sec.querySelector('.rbody').hidden = !open;
+      if (head) { head.setAttribute('aria-expanded', open); head.querySelector('.rcount').textContent = n; }
+    });
+    var none = document.getElementById('rnone'); if (none) none.hidden = !!total;
   }
 
   function renderSheet() {
     var el = document.getElementById('sheet');
     if (!sheet) { el.hidden = true; el.innerHTML = ''; document.body.style.overflow = ''; return; }
     var r = byId[sheet.id], s = sheet.scale;
-    var h = '<div class="sheet-in"><div class="sheet-top">' + (tagBadge(r) || '<span></span>') + '<button class="link-btn" data-a="close">Close</button></div><h2>' + r.t + '</h2>' +
+    var h = '<div class="sheet-in"><div class="sheet-top"><span></span><button class="link-btn" data-a="close">Close</button></div><h2>' + r.t + '</h2>' +
       '<div class="facts"><div class="fact"><b>' + fmtMin(r.prep) + '</b><span>Prep</span></div><div class="fact"><b>' + fmtMin(r.total) + '</b><span>Total</span></div><div class="fact"><b>' + fmtQty(r.serves * s) + '</b><span>Servings</span></div></div>' +
-      '<div class="row-tools"><span class="meta">Recipe makes ' + r.serves + '</span><div class="seg" role="group" aria-label="Scale">' + SCALES.map(function (x) { return '<button data-a="sscale" data-s="' + x + '" aria-pressed="' + (s === x) + '">' + scaleLabel(x) + '</button>'; }).join('') + '</div></div>' +
+      '<div class="row-tools"><div class="seg" role="group" aria-label="Scale">' + SCALES.map(function (x) { return '<button data-a="sscale" data-s="' + x + '" aria-pressed="' + (s === x) + '">' + scaleLabel(x) + '</button>'; }).join('') + '</div></div>' +
       '<div class="sheet-cols"><div><h3>Ingredients</h3><ul class="ing">' + r.ing.map(function (g) { return ingLi(g, s); }).join('') + '</ul></div>' +
       '<div><h3>Steps</h3><ol class="steps">' + r.steps.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol></div></div>' +
       '<div style="padding-top:16px"><button class="btn" data-a="shopthis">Shop for this recipe</button></div>' + srcHtml(r) + '</div>';
@@ -599,6 +619,7 @@
     document.getElementById('wk-today').hidden = weekKey === defaultWeekKey();
     var m = document.getElementById('main');
     m.innerHTML = view === 'plan' ? renderPlan() : view === 'week' ? renderWeek() : view === 'shop' ? renderShop() : view === 'settings' ? renderSettings() : renderRecipes();
+    if (view === 'recipes') showRecipes();
     var ss = document.getElementById('side-set');
     if (ss) ss.innerHTML = '<button class="tab" data-a="settings"' + (view === 'settings' ? ' aria-current="page"' : '') + '>' + ICONS.settings + 'Settings</button>';
     document.getElementById('foot').innerHTML = view === 'settings' ? '' : '<button class="link-btn" data-a="settings">Settings</button>';
@@ -659,9 +680,13 @@
     else if (a === 'xscale') { extras[+b.dataset.n].scale = +b.dataset.s; }
     else if (a === 'xrm') { extras.splice(+b.dataset.n, 1); }
     else if (a === 'shopthis') { shop = { mode: 'any', day: shop.day, rid: sheet.id, scale: sheet.scale }; anyChecked = {}; sheet = null; renderSheet(); view = 'shop'; window.scrollTo(0, 0); }
-    else if (a === 'rmore') { rMore = !rMore; }
-    else if (a === 'rm') { rMeal = b.dataset.m; }
-    else if (a === 'rt') { rTag = b.dataset.t; }
+    else if (a === 'rf') { rFilter = b.dataset.m; }
+    else if (a === 'fold') {
+      if (rQuery) return;
+      rOpen[b.dataset.g] = !rOpen[b.dataset.g];
+      try { localStorage.setItem('food-folds', JSON.stringify(rOpen)); } catch (err) {}
+      showRecipes(); return;
+    }
     else if (a === 'meal') { var mk = b.dataset.k, nv = !meals[mk]; if (!nv && mk !== 's' && !['b','l','d'].filter(function (x) { return x !== mk && meals[x]; }).length) nv = true; meals[mk] = nv; }
     if (MUT.indexOf(a) > -1 && !local) save();
     render();
@@ -694,8 +719,7 @@
   document.addEventListener('input', function (e) {
     if (e.target.id !== 'rsearch') return;
     rQuery = e.target.value.trim();
-    var q = rQuery.toLowerCase();
-    document.querySelectorAll('.rlist .wrow').forEach(function (row) { row.hidden = !!q && row.dataset.q.indexOf(q) < 0; });
+    showRecipes();
   });
   document.getElementById('gate-cancel').addEventListener('click', function () { document.getElementById('gate').hidden = true; });
   document.getElementById('gate-form').addEventListener('submit', function (e) {
